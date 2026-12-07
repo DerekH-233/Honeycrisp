@@ -3,6 +3,7 @@ name = "honeycrisp"
 description = "Honeycrisp — Apple Music 下载器：无损 / 杜比全景声 / 音乐视频，Windows 桌面版。"
 requires-python = ">=3.10"
 authors = [{ name = "DerekH-233" }]
+license = { text = "MIT" }
 dependencies = [
     "gamdl>=3.8.5,<3.9",
     "mutagen",

@@ -12,7 +12,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-blue" alt="Platform">
   <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Unlicense-lightgrey" alt="License"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License"></a>
 </p>
 
 ![Honeycrisp main window](Screenshot/1_EN.png)
@@ -135,6 +135,10 @@ python build.py --release  # public build: portable zip + installer (needs Inno 
 - [zhaarey/apple-music-downloader](https://github.com/zhaarey/apple-music-downloader): wrapper protocol reference
 - [glomatico/gamdl](https://github.com/glomatico/gamdl): AAC / music video engine
 - [wenfeng110402/AppleMusic-Downloader](https://github.com/wenfeng110402/AppleMusic-Downloader): the original inspiration
+
+## License
+
+[MIT](LICENSE) © 2026 DerekH-233. The ffmpeg binary shipped in releases is under its own licence (LGPL / GPL); the wrapper-lite decryption service is not distributed with this project.
 
 ## Disclaimer
 

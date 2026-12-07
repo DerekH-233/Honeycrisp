@@ -12,7 +12,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-blue" alt="Platform">
   <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Unlicense-lightgrey" alt="License"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License"></a>
 </p>
 
 ![Honeycrisp 主界面](Screenshot/1.png)
@@ -135,6 +135,10 @@ python build.py --release  # 发布版：便携版 zip + 安装程序（需要 I
 - [zhaarey/apple-music-downloader](https://github.com/zhaarey/apple-music-downloader)：wrapper 协议参考
 - [glomatico/gamdl](https://github.com/glomatico/gamdl)：AAC / 音乐视频引擎
 - [wenfeng110402/AppleMusic-Downloader](https://github.com/wenfeng110402/AppleMusic-Downloader)：最早的灵感来源
+
+## 许可证
+
+[MIT](LICENSE) © 2026 DerekH-233。发布包里附带的 ffmpeg 遵循其自己的许可证（LGPL / GPL）；解密服务 wrapper-lite 不随本项目分发。
 
 ## 免责声明
 
