@@ -1,30 +1,35 @@
 [project]
-name = "applemusic-dl"
-description = "一个功能强大的 Apple Music 下载工具，支持下载歌曲、音乐视频。"
+name = "honeycrisp"
+description = "Honeycrisp — Apple Music 下载器：无损 / 杜比全景声 / 音乐视频，Windows 桌面版。"
 requires-python = ">=3.10"
 authors = [{ name = "DerekH-233" }]
 dependencies = [
-    "gamdl",
+    "gamdl>=3.8.5,<3.9",
+    "mutagen",
+    "temari",
     "click",
     "colorama",
     "pillow",
     "fastapi",
     "uvicorn",
-    "pydantic"
+    "pydantic",
+    "python-multipart",
+    "websockets",
+    "pywebview>=6.0"
 ]
 readme = "README.md"
 dynamic = ["version"]
 
 [project.urls]
-homepage = "https://github.com/DerekH-233/AMDL"
-repository = "https://github.com/DerekH-233/AMDL"
+homepage = "https://github.com/DerekH-233/Honeycrisp"
+repository = "https://github.com/DerekH-233/Honeycrisp"
 
 [build-system]
 requires = ["flit_core"]
 build-backend = "flit_core.buildapi"
 
 [project.scripts]
-amdl = "amdl.cli:main"
+honeycrisp = "amdl.cli:main"
 
 [tool.flit.module]
 name = "amdl"

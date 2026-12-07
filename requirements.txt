@@ -1,4 +1,6 @@
 gamdl==3.8.5
+mutagen
+temari
 click
 colorama
 pillow

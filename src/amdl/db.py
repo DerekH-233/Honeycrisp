@@ -7,13 +7,15 @@ import time
 from pathlib import Path
 from typing import Any
 
-DB_DIR = Path.home() / ".amdl"
-DB_PATH = DB_DIR / "amdl.db"
+from amdl.appdirs import DATA_DIR, DB_NAME
+
+DB_DIR = DATA_DIR
+DB_PATH = DB_DIR / DB_NAME
 
 
 def _get_conn() -> sqlite3.Connection:
     DB_DIR.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH))
+    conn = sqlite3.connect(str(DB_PATH), timeout=15)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     return conn
@@ -39,6 +41,34 @@ def init_db() -> None:
             updated_at  REAL NOT NULL
         );
     """)
+    # v2：FairPlay 引擎需要的列（老数据库原地加列，不丢历史）
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(tasks)").fetchall()}
+    for col, ddl in (
+        ("title", "TEXT"), ("subtitle", "TEXT"), ("artwork", "TEXT"), ("kind", "TEXT"),
+        ("engine", "TEXT"), ("quality", "TEXT"), ("items", "TEXT"), ("last_error", "TEXT"),
+        ("atmos", "TEXT"), ("source", "TEXT"), ("selection", "TEXT"), ("error_hint", "TEXT"),
+    ):
+        if col not in have:
+            conn.execute(f"ALTER TABLE tasks ADD COLUMN {col} {ddl}")
+    conn.commit()
+    conn.close()
+
+
+def update_task_meta(task_id: str, **fields: Any) -> None:
+    """更新标题 / 封面 / 引擎 / 音质 / 曲目状态等（items 传 list，会存成 JSON）。"""
+    allowed = {"title", "subtitle", "artwork", "kind", "engine", "quality", "items", "last_error",
+               "atmos", "source", "selection", "error_hint"}
+    as_json = {"items", "source", "selection"}
+    sets, vals = [], []
+    for k, v in fields.items():
+        if k not in allowed:
+            continue
+        sets.append(f"{k}=?")
+        vals.append(json.dumps(v, ensure_ascii=False) if k in as_json else v)
+    if not sets:
+        return
+    conn = _get_conn()
+    conn.execute(f"UPDATE tasks SET {', '.join(sets)}, updated_at=? WHERE id=?", (*vals, time.time(), task_id))
     conn.commit()
     conn.close()
 
@@ -155,4 +185,22 @@ def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
     d = dict(row)
     d["urls"] = json.loads(d["urls"])
     d["logs"] = json.loads(d["logs"])
+    for key, empty in (("items", []), ("source", None), ("selection", None)):
+        try:
+            d[key] = json.loads(d.get(key) or "null") or empty
+        except (TypeError, ValueError):
+            d[key] = empty
     return d
+
+
+def mark_interrupted() -> int:
+    """上次退出（关窗口 / 崩溃 / 断电）时没跑完的任务 → interrupted，可以“继续下载”。"""
+    conn = _get_conn()
+    cur = conn.execute(
+        "UPDATE tasks SET status='interrupted', updated_at=? WHERE status IN ('pending','downloading')",
+        (time.time(),),
+    )
+    conn.commit()
+    n = cur.rowcount
+    conn.close()
+    return n

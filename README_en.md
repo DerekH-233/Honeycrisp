@@ -1,117 +1,141 @@
-# AMDL - Apple Music Downloader
+<p align="center"><img src="assets/icon-256.png" width="112" alt="Honeycrisp"></p>
 
-A desktop Apple Music downloader with a beautiful dark-themed Web UI, built on [gamdl](https://github.com/glomatico/gamdl).
+<h1 align="center">Honeycrisp</h1>
 
-[![Platform](https://img.shields.io/badge/platform-Windows-blue)](https://github.com/DerekH-233/AMDL)
-[![Python](https://img.shields.io/badge/python-3.9%2B-blue)](https://www.python.org/downloads/)
-[![License](https://img.shields.io/badge/license-Unlicense-lightgrey)](LICENSE)
+<p align="center">An Apple Music downloader for Windows: ALAC lossless (up to 24-bit / 192 kHz), Dolby Atmos, AAC and music videos.<br>Paste a link, click Download. That's it.</p>
 
-Inspired by [wenfeng110402/AppleMusic-Downloader](https://github.com/wenfeng110402/AppleMusic-Downloader).
+<p align="center">
+  <a href="README.md">中文</a> ·
+  <a href="https://github.com/DerekH-233/Honeycrisp/releases">Download</a>
+</p>
 
-![Screenshot](Screenshot/1_EN.png)
+<p align="center">
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-blue" alt="Platform">
+  <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Unlicense-lightgrey" alt="License"></a>
+</p>
 
-> **中文用户请阅读 [中文 README](README.md)。**
+![Honeycrisp main window](Screenshot/1_EN.png)
+
+> Honeycrisp was previously called **AMDL**. v2 rewrote the download core and got a new name along the way. Settings and download history carry over automatically when you upgrade from AMDL.
 
 ---
 
 ## Features
 
-- **Songs / Albums / Playlists / Music Videos** — AAC 256kbps, Dolby Atmos, and more
-- **Playlist Auto-Detection** — Automatically creates a folder named after the playlist, with song names only
-- **Real-time Progress** — WebSocket-powered progress bar with per-track updates
-- **Cookies Check** — One-click validation of cookies file and subscription status
-- **Format Conversion** — Post-download conversion to MP3 / FLAC / WAV / AAC / OGG / ALAC
-- **Lyrics Toggle** — Optionally disable synced lyrics download to save resources
-- **Task Queue** — Queue multiple downloads, cancel anytime
-- **Download History** — Auto-recorded with clear option
-- **Persistent Config** — All settings saved and restored across restarts
-- **Dark Theme** — Global dark UI
+**Open it and download**
+- One input box: paste album / song / playlist / artist links, several at once if you like; type text to search
+- Four quality presets: best lossless, CD lossless, Dolby Atmos, AAC (space saver). One click sets the default
+- First-run guidance: the home page tells you what is missing and where to fix it
+- Progress lives on the home page; failures say why and what to do next
 
-### About Audio Quality
+**Lossless and Atmos out of the box**
+- Bundled decryption service (the official Windows build of [wrapper-lite](https://github.com/SyngUp/wrapper), with a built-in QEMU VM). No WSL, Docker or Linux needed
+- Sign in with your Apple ID once inside the app, two-factor codes included
+- The service starts with the app and stops when you close it, leaving nothing running in the background
+- Samples are decrypted locally with [temari](https://pypi.org/project/temari/), in parallel across CPU cores
 
-This tool defaults to AAC 256kbps (high-quality lossy). ALAC lossless and Dolby Atmos require an additional Widevine CDM decryption key (.wvd file) which must be obtained by the user. This tool does NOT include, provide, or distribute any DRM keys or cracking tools. Please comply with local laws and regulations.
+**Reliable downloads**
+- Quality ladder with fallback: set a ceiling (e.g. ALAC 24/96); if a track lacks it, the closest available quality is used and the reason is logged
+- Per-segment keys, decrypt-while-downloading, automatic ALAC escape-frame checks and repair (no pops or decode errors)
+- Automatic retries for network hiccups and occasional decrypt failures; stops at once if the service goes offline or the disk is full
+- Unfinished tasks can be resumed after a crash or restart; finished tracks are never downloaded twice
+- Files are written to `.part` and renamed atomically; over-long Windows paths are shortened automatically
 
----
-
-## Download
-
-Get the latest version from [Releases](https://github.com/DerekH-233/AMDL/releases):
-
-| File | Description |
-|------|-------------|
-| `AMDL_Setup_v1.0.0.exe` | Installer (recommended) — desktop shortcut & start menu |
-| `AMDL_v1.0.0_portable.zip` | Portable — extract and run `启动.bat` |
-
-> **Note**: Always use `启动.bat` to launch. It sets `PYTHONUTF8=1` required for non-English Windows systems.
+**Tunable details**
+- Separate folder and file-name templates for albums, playlists and singles, with live preview
+- Lyrics: embedded or saved, LRC (line / word), TTML or plain text
+- Cover art: embedded or saved, size, JPG / PNG, animated `Cover.mp4`
+- Dark / light theme, Chinese / English interface
 
 ---
 
-## Usage
+## Download and use
 
-1. Export your Apple Music cookies in **Netscape format**
-   - Firefox: [Get cookies.txt LOCALLY](https://addons.mozilla.org/en-US/firefox/addon/get-cookies-txt-locally)
-   - Chrome/Edge: [Get cookies.txt LOCALLY](https://chromewebstore.google.com/detail/cclelndahbckbenkjhflpdbgdldlbecc?utm_source=item-share-cb)
-2. Launch AMDL, click "Browse" to select `cookies.txt`, click "Check" to verify
-3. Paste Apple Music links (songs, albums, playlists, music videos, artist pages)
-4. Set output path, click "Download"
-5. Switch to "Tasks" tab to monitor real-time progress
+1. Download one of these from [Releases](https://github.com/DerekH-233/Honeycrisp/releases):
+   - **Installer** `Honeycrisp-v<version>-setup.exe`: tick "Download the decryption service" during setup and you can sign in right away. No admin rights needed.
+   - **Portable** `Honeycrisp-v<version>-windows-x64.zip`: unzip anywhere and run `Honeycrisp.exe`.
+2. If the decryption service isn't installed yet, the home page offers it: click **Install decryption service** to download wrapper-lite from its official source.
+   The official server has occasional errors. If the download fails, open the [official download page](https://nightly.link/SyngUp/wrapper/workflows/build-lite/lite) in your browser, download `wrapper-lite-qemu-windows-x86_64.zip`, then click **Choose a downloaded file** (the zip or the unzipped `wrapper-lite-qemu.exe` both work).
+3. Sign in with your Apple ID on the home page and enter the code sent to your device. The first sign-in boots the VM, which takes about 1–3 minutes.
+4. Once the top-right corner shows **Lossless ready**, paste a link and click **Download**.
 
-> **Requires a valid Apple Music subscription. For personal use only. Respect copyright.**
+> An active Apple Music subscription is required, and tracks must be available in your account's region.
+>
+> Turning on **Windows Hypervisor Platform** in *Windows Features* is recommended. It works without it, but the decryption service is much slower.
 
-### Important Notes
+### Only need AAC?
 
-- **Region Restrictions**: Ensure the song is available in your Apple Music account's region. For example, a US account cannot download songs exclusive to the China store. If you see "Resource Not Found (404)", check whether the track is playable in your account region.
-- **Launcher**: Always use `启动.bat` to launch. Running `AMDL.exe` directly may cause encoding issues on non-English Windows.
-- **Cookies Expiry**: Re-export your cookies file if it expires.
-- **ALAC Lossless / Dolby Atmos**: Both require a valid Widevine CDM key file (.wvd). The built-in default key only supports AAC. See [KeyDive](https://github.com/hyugogirubato/KeyDive) for extraction instructions — place `device.wvd` next to AMDL.exe or specify the path manually. Without a valid key, these options are disabled in settings.
+AAC 256 kbps and music videos work without the decryption service: import a `cookies.txt` under *Settings → Basics* (export it with the “Get cookies.txt LOCALLY” browser extension while signed in to music.apple.com).
+
+### Already run your own decryption service?
+
+Under *Settings → Lossless & Atmos* you can point Honeycrisp at an existing [wrapper-manager](https://github.com/WorldObservationLog/wrapper-manager) (HTTP, port 8080) or the classic [wrapper](https://github.com/SyngUp/wrapper) (TCP 10020 / 20020).
+
+### Where files live
+
+| Location | Contents |
+|---|---|
+| The folder with `Honeycrisp.exe` | The app and `ffmpeg.exe` |
+| `%USERPROFILE%\.honeycrisp\` | Settings, download history, logs (`logs\honeycrisp.log`), the installed decryption service and its sign-in state |
 
 ---
 
-## Development
+## Run from source
 
 ```bash
-# Clone
-git clone https://github.com/DerekH-233/AMDL.git
-cd AMDL
-
-# Backend
+git clone https://github.com/DerekH-233/Honeycrisp.git
+cd Honeycrisp
 pip install -r requirements.txt
+cd gui && npm install && cd ..
 
-# Frontend
-cd gui && npm install
+# Development (two terminals)
+cd gui && npm run dev      # terminal 1: front end
+python desktop.py          # terminal 2: desktop shell + back end
 
-# Dev mode (two terminals)
-# Terminal 1: frontend dev server
-cd gui && npm run dev
-# Terminal 2: desktop app
-python desktop.py
+# Tests (need ffmpeg on PATH; no network or Apple account needed)
+python -m pytest tests
 
 # Build
-python build.py
+python build.py            # personal build: ../Honeycrisp-v<version>/, keeps the service and your sign-in
+python build.py --release  # public build: portable zip + installer (needs Inno Setup 6.5+), no decryption service, no personal data
 ```
+
+### Layout
+
+| Path | Contents |
+|---|---|
+| `src/amdl/apple/` | Apple Music catalog API (search, albums, playlists, lyrics) and link parsing |
+| `src/amdl/engine/` | FairPlay pipeline: `hls` (playlists / per-segment keys), `quality` (quality ladder), `decrypt` / `wrapper_http` (decryption back ends), `mp4`, `alac` (escape-frame checks), `fairplay` (pipeline), `local_instance` (starts and signs in to the local service) |
+| `src/amdl/task_manager.py` | Task queue, per-track state, WebSocket updates |
+| `src/amdl/core_downloader.py` | gamdl engine (AAC / music videos) |
+| `gui/` | Next.js front end (static export, loaded by pywebview) |
+| `installer/` | Inno Setup installer script (Simplified Chinese translation by [kira-96](https://github.com/kira-96/Inno-Setup-Chinese-Simplified-Translation), MIT) |
+| `tests/` | Offline tests: ffmpeg makes ALAC → Apple-style encryption → fake decryption service → PCM comparison |
+
+> The Python package is still named `amdl` (the old name, used only inside the code).
+
+### Stack
+
+| Layer | Technology |
+|---|---|
+| Download | Custom FairPlay pipeline + wrapper-lite / wrapper-manager; [gamdl](https://github.com/glomatico/gamdl) for AAC / music videos |
+| Decryption | wrapper-lite (QEMU VM) provides decryption templates; [temari](https://pypi.org/project/temari/) decrypts locally |
+| Back end | FastAPI + WebSocket + SQLite, mutagen for tags, ffmpeg for muxing |
+| Front end | Next.js + TypeScript + Tailwind CSS |
+| Desktop | pywebview, packaged with PyInstaller |
 
 ---
 
-## Tech Stack
+## Credits
 
-| Layer | Technology |
-|-------|------------|
-| Download Engine | [gamdl](https://github.com/glomatico/gamdl) + [yt-dlp](https://github.com/yt-dlp/yt-dlp) |
-| Backend | FastAPI + WebSocket + SQLite |
-| Frontend | Next.js + TypeScript + Tailwind CSS |
-| Desktop Shell | pywebview |
-| Packaging | PyInstaller + NSIS |
-
-## Platform Support
-
-Currently Windows only. All core components (gamdl, FastAPI, Next.js, pywebview) are cross-platform. macOS / Linux users can run from source — see Development section above. macOS contributions are welcome.
-
-## Acknowledgments
-
-- [glomatico/gamdl](https://github.com/glomatico/gamdl) — Apple Music download engine
-- [yt-dlp/yt-dlp](https://github.com/yt-dlp/yt-dlp) — Universal video downloader
-- [wenfeng110402/AppleMusic-Downloader](https://github.com/wenfeng110402/AppleMusic-Downloader) — Project inspiration
+- [dstdoll/cadence](https://github.com/dstdoll/cadence): download logic (quality ladder, per-segment keys, decrypt-while-downloading, ALAC integrity)
+- [SyngUp/wrapper](https://github.com/SyngUp/wrapper) (formerly WorldObservationLog/wrapper): the FairPlay decryption service and wrapper-lite's Windows build
+- [WorldObservationLog/AppleMusicDecrypt](https://github.com/WorldObservationLog/AppleMusicDecrypt): reference for the Windows packaging approach (no code used)
+- [zhaarey/apple-music-downloader](https://github.com/zhaarey/apple-music-downloader): wrapper protocol reference
+- [glomatico/gamdl](https://github.com/glomatico/gamdl): AAC / music video engine
+- [wenfeng110402/AppleMusic-Downloader](https://github.com/wenfeng110402/AppleMusic-Downloader): the original inspiration
 
 ## Disclaimer
 
-This tool is for educational and research purposes only. Users must provide their own valid Apple Music subscription credentials and assume full responsibility for their actions. This project does not provide or store any copyrighted content.
+For learning and research only. Not affiliated with or endorsed by Apple Inc. You need your own valid Apple Music subscription and are solely responsible for how you use this tool. This project does not provide, store or distribute any copyrighted content, DRM keys or Apple libraries; the decryption service is downloaded by each user, on their own computer, from its official source.

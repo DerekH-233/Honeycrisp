@@ -2,6 +2,8 @@
 dist/
 build_output/
 build/
+Honeycrisp.exe
+Honeycrisp-v*/
 AMDL.exe
 AMDL_v*.zip
 AMDL_Setup_*.exe
@@ -54,3 +56,16 @@ device.wvd
 .github/
 TODO.md
 gui/README.md
+
+# Build logs / scratch
+build-log.txt
+*.zip
+wrapper-install-log.txt
+
+# 本地笔记（含本机路径，不上传）
+交接说明.md
+
+# 本地脚本（含本机路径和发布流程，不上传）
+*.bat
+publish.py
+build-release-log.txt

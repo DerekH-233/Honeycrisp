@@ -5,7 +5,7 @@ Can be called from:
 - GUI (QThread → core_downloader)
 
 All Apple Music API / download / decryption / tagging is handled by gamdl.
-applemusic-dl adds: logging callback, progress callback, and post-download format conversion.
+Honeycrisp adds: logging callback, progress callback, and post-download format conversion.
 """
 
 from __future__ import annotations
@@ -16,6 +16,15 @@ import queue
 import sys
 from pathlib import Path
 from typing import Callable
+
+# gamdl 用“抛异常”来表示“这条跳过，不算失败”（文件已存在、被过滤规则排除、
+# 只下歌词模式等）。以前这里一律当成失败，于是重新下载同一批歌曲时，
+# 明明文件都在本地，任务却显示“已完成 + 一堆错误”。
+_SKIP_EXCEPTIONS = {
+    "GamdlDownloaderMediaFileExistsError",
+    "GamdlDownloaderSyncedLyricsOnlyError",
+    "GamdlInterfaceFlatFilterExcludedError",
+}
 
 from gamdl.api import AppleMusicApi
 from gamdl.downloader import (
@@ -205,6 +214,7 @@ def download_urls(
             log_callback=log_callback,
             log_level=log_level,
             progress_callback=progress_callback,
+            artist_media_type=artist_media_type,
         )
     )
 
@@ -381,17 +391,26 @@ async def _download_urls_async(
 
     # ── collect all download items first for progress ────
     all_items: list = []
+    skipped_count = 0
     error_count = 0
     for url in urls:
         logger.info(f'Parsing "{url}"')
         try:
             async for item in downloader.get_download_item_from_url(url):
+                # 专辑/播放列表的“容器条目”不产生任何文件（例如带 ?i= 的单曲链接
+                # 会同时解析出它所属的专辑）。gamdl 自己的命令行也会直接跳过；
+                # 以前这里当成“路径未生成”的错误，于是下载成功的任务也报错。
+                if getattr(item.media, "partial", False):
+                    skipped_count += 1
+                    continue
                 all_items.append(item)
         except Exception as e:
             error_count += 1
             logger.error(f'Failed to parse "{url}": {e}', exc_info=not no_exceptions)
             continue
 
+    parse_errors = error_count
+    downloaded_files: list[str] = []
     total_tracks = len(all_items) if all_items else 1
     error_count = 0
     completed = 0
@@ -409,10 +428,10 @@ async def _download_urls_async(
             logger.error(f'解析失败: {item.media.error}')
             continue
 
-        # 跳过 final_path 为空的项（gamdl bug：GBK 编码错误导致路径未生成）
+        # 没有可写出路径的条目（例如编码失败）：算作“跳过”，不算失败
         if not item.final_path:
-            error_count += 1
-            logger.error(f'Skipping item with no final_path (possibly encoding error)')
+            skipped_count += 1
+            logger.warning('Skipping item with no final_path (possibly encoding error)')
             continue
 
         meta = item.media.media_metadata
@@ -422,31 +441,49 @@ async def _download_urls_async(
         try:
             await downloader.download(item)
             completed += 1
+            if getattr(item, "final_path", None):
+                downloaded_files.append(str(item.final_path))
             if progress_callback:
                 progress_callback(completed, total_tracks)
         except Exception as e:
+            # gamdl 用异常表示“跳过”：文件已存在时抛 MediaFileExistsError。
+            # 以前这里一律算失败，于是重新下载同一批歌曲会显示“已完成 + 一堆错误”。
+            if type(e).__name__ in _SKIP_EXCEPTIONS:
+                skipped_count += 1
+                completed += 1
+                if getattr(item, "final_path", None):
+                    downloaded_files.append(str(item.final_path))
+                logger.info(f'Skipping "{title}": {e}')
+                if progress_callback:
+                    progress_callback(completed, total_tracks)
+                continue
             error_count += 1
             logger.error(f'Failed to download "{title}": {e}', exc_info=not no_exceptions)
 
     # ── format conversion (post-processing) ────────────
     if audio_format or video_format:
         try:
-            from amdl.converter import convert_directory, resolve_ffmpeg_executable
+            from amdl.converter import convert_downloaded_files, resolve_ffmpeg_executable
             exe = resolve_ffmpeg_executable(ffmpeg_path)
             if not exe:
                 logger.warning("格式转换需要 FFmpeg，但未找到。请安装 FFmpeg 并添加到 PATH，或在设置中指定路径。")
                 logger.warning("下载地址: https://ffmpeg.org/download.html")
             else:
                 logger.info(f"开始格式转换 (FFmpeg: {exe})...")
-                convert_directory(
-                    str(output_path),
-                    audio_format,
-                    video_format,
+                convert_downloaded_files(
+                    downloaded_files,
+                    audio_format or "",
+                    video_format or "",
                     exe,
                     logger.info if log_callback else (lambda m: None),
                 )
         except Exception as e:
             logger.error(f"格式转换失败: {e}", exc_info=not no_exceptions)
 
+    if skipped_count:
+        logger.info(f"{skipped_count} 个条目已跳过（本地已存在或无需下载）")
+    error_count += parse_errors
+    if parse_errors:
+        logger.error(f"{parse_errors} 个链接解析失败，未能加入本次任务")
     logger.info(f"Done ({error_count} error(s))")
     return error_count

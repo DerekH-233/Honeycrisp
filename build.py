@@ -1,245 +1,308 @@
-"""AMDL 构建脚本 —— 一键打包 Windows 可执行文件"""
+"""Honeycrisp 构建脚本：python build.py
+
+产物：项目旁边的 ../Honeycrisp-v<版本>/ 文件夹，里面直接双击 Honeycrisp.exe 就能用。
+  - 单文件夹（--onedir）：比单文件 exe 启动快得多（单文件每次启动都要先解压几十 MB 到临时目录）
+  - 无控制台（--windowed）：只有一个窗口
+  - 构建中间文件都放在 build/ 里，结束后清掉，项目根目录保持干净
+
+可选：--zip 额外打一个便携压缩包；--skip-frontend 跳过前端构建。
+发布到 GitHub 用：--release → ../Honeycrisp-v<版本>-windows-x64.zip
+  不带解密服务（wrapper\）、不带登录数据（data.img），也不碰自用的 ../Honeycrisp-v<版本>/ 文件夹。
+"""
 from __future__ import annotations
 
+import argparse
 import os
+import runpy
 import shutil
 import subprocess
 import sys
 import zipfile
 from pathlib import Path
 
-ROOT = Path(__file__).parent
-DIST = ROOT / "dist"
-BUILD = ROOT / "build_output"
+ROOT = Path(__file__).resolve().parent
+APP_NAME = "Honeycrisp"
+VERSION = runpy.run_path(str(ROOT / "src" / "amdl" / "__init__.py"))["__version__"]
+WORK = ROOT / "build"                    # PyInstaller 的中间文件
+DIST = WORK / "dist"
+RELEASE = ROOT.parent / f"{APP_NAME}-v{VERSION}"
 
-APP_NAME = "AMDL"
-# 从 __init__.py 读取唯一版本号
-import runpy
-_version_ns = runpy.run_path(str(ROOT / "src" / "amdl" / "__init__.py"))
-VERSION = _version_ns["__version__"]
+README = """Honeycrisp v{version}
 
+使用方法
+  双击 Honeycrisp.exe。第一次打开会提示还差什么，按页面上的步骤来就行。
 
-def step(msg: str):
-    print(f"\n{'='*60}")
-    print(f"  {msg}")
-    print(f"{'='*60}")
+无损 / 杜比全景声
+  解密服务已经放在 wrapper\\ 文件夹里，Honeycrisp 打开时会自动启动它。
+  第一次在首页登录一次 Apple ID（输入手机上的验证码），之后就一直可用。
 
+文件说明
+  wrapper\\      解密服务（官方 wrapper-lite + QEMU）。登录状态存在 wrapper\\qemu\\data.img
+  Honeycrisp.exe  主程序
+  _internal\\    程序运行需要的文件，不要删除或移动
+  ffmpeg.exe    封装音频需要，和 Honeycrisp.exe 放在一起
 
-def build_frontend():
-    """构建 Next.js 前端，输出到 gui/out/"""
-    step("1/4 构建前端...")
-    gui_dir = ROOT / "gui"
-    if not (gui_dir / "node_modules").exists():
-        run_cmd(["npm", "install"], cwd=str(gui_dir))
-    # Windows 下 .bin/next 是 shell 脚本无法直接执行，需用 next.cmd
-    next_cmd = gui_dir / "node_modules" / ".bin" / ("next.cmd" if os.name == "nt" else "next")
-    run_cmd([str(next_cmd), "build"], cwd=str(gui_dir))
-    print("  前端构建完成 -> gui/out/")
+设置、日志保存在 %USERPROFILE%\\.honeycrisp\\
+https://github.com/DerekH-233/Honeycrisp
+"""
 
 
-def clean():
-    """清理旧的构建产物"""
-    step("2/4 清理旧构建...")
-    for d in [DIST, BUILD]:
-        if d.exists():
-            shutil.rmtree(d)
-    print("  清理完成")
+PUBLIC_README = """Honeycrisp v{version}
+
+使用方法
+  1. 双击 Honeycrisp.exe。
+  2. 首页点「一键安装解密服务」（从官方地址下载 wrapper-lite，自带 QEMU 虚拟机）。
+     下载不成功时：在浏览器里下载 wrapper-lite-qemu-windows-x86_64.zip，
+     再点「选择已下载的文件」选中它。
+     官方下载页：https://nightly.link/SyngUp/wrapper/workflows/build-lite/lite
+  3. 在首页登录 Apple ID，把手机上收到的验证码填进去。第一次要启动虚拟机，大约 1~3 分钟。
+  4. 右上角显示「无损可用」后，粘贴链接，点「下载」。
+
+  需要有效的 Apple Music 订阅。
+  建议在「Windows 功能」里打开「Windows 虚拟机监控程序平台」，否则解密服务会慢很多。
+
+文件说明
+  Honeycrisp.exe  主程序
+  _internal\\      程序运行需要的文件，不要删除或移动
+  ffmpeg.exe      封装音频需要，和 Honeycrisp.exe 放在一起（FFmpeg，https://ffmpeg.org ，LGPL/GPL）
+
+设置、日志、解密服务和登录状态保存在 %USERPROFILE%\\.honeycrisp\\
+https://github.com/DerekH-233/Honeycrisp
+"""
+
+# 发布包里绝对不能出现的东西：解密服务（含 Apple 的库）、登录数据、个人设置 / 数据库 / cookies
+FORBIDDEN_NAMES = {"data.img", "wrapper-lite-qemu.exe", "wrapper-manager-qemu.exe", "qemu-system-x86_64.exe",
+                   "honeycrisp.db", "amdl.db", "cookies.txt", ".login-args",
+                   "vmlinuz-lite-qemu", "lite-initramfs.cpio.gz"}
 
 
-def build_backend():
-    """用 PyInstaller 打包后端 + 桌面壳"""
-    step("3/4 打包后端...")
-    DIST.mkdir(parents=True, exist_ok=True)
+def make_public_release(app_dir: Path) -> Path:
+    """干净的发布包：只有程序 + ffmpeg + 说明。最后逐个文件检查，发现个人数据或 Apple 的东西就中止。"""
+    step("3/3 整理发布包（不带解密服务和任何个人数据）")
+    stage = WORK / "public" / f"{APP_NAME}-v{VERSION}"
+    shutil.rmtree(stage.parent, ignore_errors=True)
+    shutil.copytree(app_dir, stage)
+    ffmpeg = ROOT / "ffmpeg.exe"
+    if ffmpeg.exists():
+        shutil.copy2(ffmpeg, stage / "ffmpeg.exe")
+    else:
+        print("  [提醒] 项目里没有 ffmpeg.exe，发布包里也没有；无损下载需要它")
+    (stage / "使用说明.txt").write_text(PUBLIC_README.format(version=VERSION), encoding="utf-8-sig", newline="\r\n")
+    bad = [f for f in stage.rglob("*")
+           if f.name.lower() in FORBIDDEN_NAMES or f.suffix.lower() in (".img", ".wvd") or
+           any(part.lower() in ("wrapper", "qemu", ".honeycrisp", ".amdl") for part in f.relative_to(stage).parts)]
+    if bad:
+        for f in bad[:20]:
+            print(f"  [禁止] {f.relative_to(stage)}")
+        raise SystemExit("发布包里有不该出现的文件（见上面），已中止，没有生成 zip")
+    z = ROOT.parent / f"{APP_NAME}-v{VERSION}-windows-x64.zip"
+    if z.exists():
+        z.unlink()
+    with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
+        for f in sorted(stage.rglob("*")):
+            zf.write(f, f.relative_to(stage.parent))
+    n = sum(1 for f in stage.rglob("*") if f.is_file())
+    print(f"  检查通过：{n} 个文件，没有解密服务、登录数据或个人设置")
+    print(f"  便携版 -> {z}（{z.stat().st_size / 1048576:.0f} MB）")
+    setup = build_installer(stage)
+    if setup:
+        print(f"  安装程序 -> {setup}（{setup.stat().st_size / 1048576:.0f} MB）")
+    shutil.rmtree(WORK, ignore_errors=True)
+    return z
 
-    # 确保 gui/out/ 存在
+
+def find_iscc() -> str:
+    """找 Inno Setup 的编译器 ISCC.exe（需要 6.5 或更新版本）。"""
+    found = os.environ.get("ISCC") or shutil.which("ISCC") or shutil.which("iscc")
+    if found:
+        return found
+    for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"),
+                 os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs")):
+        if base:
+            for ver in ("Inno Setup 7", "Inno Setup 6"):
+                cand = Path(base) / ver / "ISCC.exe"
+                if cand.is_file():
+                    return str(cand)
+    return ""
+
+
+def build_installer(stage: Path) -> Path | None:
+    """用 Inno Setup 打安装程序（installer/Honeycrisp.iss）。没装 Inno Setup 就跳过，只出便携版。"""
+    iscc = find_iscc()
+    if not iscc:
+        print("  [提醒] 没找到 Inno Setup，这次只打了便携版。安装 Inno Setup 6.5+ 后重新打包就会有安装程序：")
+        print("         winget install JRSoftware.InnoSetup   （或 https://jrsoftware.org/isdl.php ）")
+        return None
+    out = ROOT.parent
+    cmd = [iscc, "/Qp", f"/DAppVersion={VERSION}", f"/DSourceDir={stage}", f"/DOutputDir={out}",
+           str(ROOT / "installer" / "Honeycrisp.iss")]
+    print("  > " + " ".join(cmd))
+    r = subprocess.run(cmd)
+    if r.returncode != 0:
+        raise SystemExit("安装程序编译失败（见上面的 Inno Setup 输出）")
+    return out / f"{APP_NAME}-v{VERSION}-setup.exe"
+
+
+def step(msg: str) -> None:
+    print(f"\n{'=' * 60}\n  {msg}\n{'=' * 60}")
+
+
+def run(cmd: list[str], cwd: Path | None = None) -> None:
+    print("  > " + " ".join(cmd))
+    r = subprocess.run(cmd, cwd=str(cwd) if cwd else None, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    for line in (r.stdout or "").strip().splitlines()[-12:]:
+        print("    " + line)
+    if r.returncode != 0:
+        for line in (r.stderr or "").strip().splitlines()[-20:]:
+            print("    [ERR] " + line)
+        raise SystemExit(f"命令失败（退出码 {r.returncode}）")
+
+
+def build_frontend() -> None:
+    step("1/3 构建界面")
+    gui = ROOT / "gui"
+    npm = "npm.cmd" if os.name == "nt" else "npm"
+    if not (gui / "node_modules").exists():
+        run([npm, "install"], gui)
+    next_bin = gui / "node_modules" / ".bin" / ("next.cmd" if os.name == "nt" else "next")
+    run([str(next_bin), "build"], gui)
+
+
+def build_app() -> Path:
+    step("2/3 打包程序")
     gui_out = ROOT / "gui" / "out"
     if not (gui_out / "index.html").exists():
-        print("  前端未构建，先构建前端...")
         build_frontend()
-
-    # PyInstaller 命令
-    src_dir = ROOT / "src"
+    shutil.rmtree(WORK, ignore_errors=True)
+    hidden = ["amdl.server", "amdl.task_manager", "amdl.core_downloader", "mutagen.mp4",
+              "python_multipart", "multipart", "websockets", "uvicorn.lifespan.on",
+              "uvicorn.protocols.http.h11_impl", "uvicorn.protocols.websockets.websockets_impl"]
     cmd = [
-        sys.executable, "-m", "PyInstaller",
-        "--name", APP_NAME,
-        "--onefile",
-        "--console",
-        "--clean",
-        "--noconfirm",
+        sys.executable, "-m", "PyInstaller", str(ROOT / "desktop.py"),
+        "--name", APP_NAME, "--onedir", "--windowed", "--noconfirm", "--clean",
         "--icon", str(ROOT / "icon.ico"),
-        "--add-data", f"{gui_out}{os.pathsep}gui{os.path.sep}out",
-        "--add-data", f"{src_dir}{os.pathsep}amdl",
-        "--hidden-import", "amdl",
-        "--hidden-import", "amdl.server",
-        "--hidden-import", "amdl.core_downloader",
-        "--hidden-import", "amdl.task_manager",
-        "--hidden-import", "amdl.db",
-        "--hidden-import", "amdl.config_manager",
-        "--hidden-import", "amdl.converter",
-        "--hidden-import", "amdl.enums",
-        "--hidden-import", "amdl.cli",
-        "--hidden-import", "amdl.i18n",
-        "--hidden-import", "amdl.utils",
-        "--hidden-import", "gamdl",
-        "--hidden-import", "gamdl.api",
-        "--hidden-import", "gamdl.downloader",
-        "--hidden-import", "gamdl.interface",
-        "--hidden-import", "python_multipart",
-        "--hidden-import", "multipart",
-        "--hidden-import", "websockets",
-        str(ROOT / "desktop.py"),
+        "--workpath", str(WORK / "pyinstaller"), "--specpath", str(WORK), "--distpath", str(DIST),
+        "--paths", str(ROOT / "src"),
+        "--add-data", f"{gui_out}{os.pathsep}gui/out",
+        "--collect-submodules", "amdl",
+        "--collect-all", "temari",          # 本机解密库（带编译好的动态库）
     ]
-    run_cmd(cmd, cwd=str(ROOT))
-
-    # 移动结果到根目录
-    # PyInstaller 默认输出到 cwd/dist/（即 ROOT/dist/）
-    exe_src = DIST / f"{APP_NAME}.exe"
-    if not exe_src.exists():
-        exe_src = BUILD / "dist" / f"{APP_NAME}.exe"
-    if exe_src.exists():
-        root_exe = ROOT / f"{APP_NAME}.exe"
-        shutil.copy(exe_src, root_exe)
-        print(f"  可执行文件 -> {APP_NAME}.exe")
-
-    print("  后端打包完成")
-
-
-def make_portable():
-    """创建便携版压缩包（完整版 + 轻量版）"""
-    step("4/4 创建便携版压缩包...")
-
-    bat_content = f'''@echo off
-chcp 65001 >nul
-title AMDL - Apple Music Downloader
-set PYTHONUTF8=1
-echo.
-echo   AMDL v{VERSION}
-echo   Apple Music Downloader
-echo.
-echo   首次使用请确保已准备好 cookies.txt
-echo.
-start "" "%~dp0{APP_NAME}.exe"
-'''
-    (ROOT / "启动.bat").write_text(bat_content, encoding="utf-8")
-    bundled_ffmpeg = ROOT / "ffmpeg.exe"
-    has_ffmpeg = bundled_ffmpeg.exists()
-
-    for flavor, include_ffmpeg in [("full", True), ("lite", False)]:
-        if not include_ffmpeg and not has_ffmpeg:
-            continue
-        if include_ffmpeg and not has_ffmpeg:
-            continue
-
-        portable_dir = BUILD / "portable" / APP_NAME
-        portable_dir.mkdir(parents=True, exist_ok=True)
-
-        exe = DIST / f"{APP_NAME}.exe"
-        if exe.exists():
-            shutil.copy(exe, portable_dir / f"{APP_NAME}.exe")
-        if include_ffmpeg and has_ffmpeg:
-            shutil.copy(bundled_ffmpeg, portable_dir / "ffmpeg.exe")
-        (portable_dir / "启动.bat").write_text(bat_content, encoding="utf-8")
-
-        suffix = "" if include_ffmpeg else "_lite"
-        zip_path = ROOT / f"{APP_NAME}_v{VERSION}_portable{suffix}.zip"
-        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-            for f in portable_dir.rglob("*"):
-                arcname = f.relative_to(portable_dir.parent)
-                zf.write(f, arcname)
-        print(f"  便携版 ({flavor}) -> {APP_NAME}_v{VERSION}_portable{suffix}.zip")
-        shutil.rmtree(portable_dir, ignore_errors=True)
-
-    shutil.rmtree(BUILD / "portable", ignore_errors=True)
+    try:
+        import gamdl  # noqa: F401
+        cmd += ["--collect-submodules", "gamdl"]
+    except ImportError:
+        print("  [提示] 没装 gamdl：打包版没有 AAC 回退引擎，只能用 wrapper 下载")
+    for h in hidden:
+        cmd += ["--hidden-import", h]
+    run(cmd, ROOT)
+    out = DIST / APP_NAME
+    if not (out / f"{APP_NAME}.exe").exists() and not (out / APP_NAME).exists():
+        raise SystemExit("PyInstaller 没有生成程序")
+    return out
 
 
-def make_installer():
-    """创建 NSIS 安装程序（完整版 + 轻量版）"""
-    step("5/5 创建 NSIS 安装包...")
+# wrapper 项目已从 WorldObservationLog 转到 SyngUp 名下（旧地址 404）
+LITE_URLS = ["https://nightly.link/SyngUp/wrapper/workflows/build-lite/lite/wrapper-lite-qemu-windows-x86_64.zip",
+             "https://nightly.link/WorldObservationLog/wrapper/workflows/build-lite/lite/wrapper-lite-qemu-windows-x86_64.zip"]
 
-    nsis_paths = [
-        "C:/Program Files (x86)/NSIS/makensis.exe",
-        "C:/Program Files/NSIS/makensis.exe",
-    ]
-    makensis = None
-    for p in nsis_paths:
-        if Path(p).exists():
-            makensis = p
-            break
-    if not makensis:
-        makensis = shutil.which("makensis")
-    if not makensis:
-        print("  [跳过] NSIS 未安装，无法创建安装包")
+
+def bundle_wrapper(dest: Path) -> None:
+    """把官方 wrapper-lite（自带 QEMU）放进发布文件夹的 wrapper\，做法和 AppleMusicDecrypt 的 Windows 包一样。"""
+    if (dest / "wrapper-lite-qemu.exe").exists():
+        print("  解密服务：沿用上次的（登录状态保留）")
         return
-
-    has_ffmpeg = (ROOT / "ffmpeg.exe").exists()
-
-    for flavor, inc_ffmpeg in [("full", True), ("lite", False)]:
-        if inc_ffmpeg and not has_ffmpeg:
-            continue
-
-        suffix = "" if inc_ffmpeg else "_lite"
-        out_name = f"AMDL_Setup_v{VERSION}{suffix}"
-        defines = [f"!define PRODUCT_OUTFILE \"dist\\{out_name}.exe\""]
-        if not inc_ffmpeg:
-            defines.append("!define LITE_VERSION")
-
-        # 在 ROOT 下生成临时 .nsi（NSIS 相对路径解析需要）
-        nsi_content = (ROOT / "installer.nsi").read_text(encoding="utf-8")
-        tmp_nsi = ROOT / f"installer_{flavor}.nsi"
-        tmp_nsi.write_text("\n".join(defines) + "\n" + nsi_content, encoding="utf-8")
-
-        run_cmd([makensis, str(tmp_nsi)], cwd=str(ROOT))
-        tmp_nsi.unlink()
-        print(f"  安装包 ({flavor}) -> dist/{out_name}.exe")
-
-
-def run_cmd(cmd: list[str], cwd: str | None = None):
-    """运行命令并打印输出"""
-    print(f"  > {' '.join(cmd)}")
-    result = subprocess.run(
-        cmd,
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
-    if result.stdout:
-        for line in result.stdout.strip().split("\n")[-10:]:
-            print(f"    {line}")
-    if result.returncode != 0:
-        if result.stderr:
-            for line in result.stderr.strip().split("\n")[-5:]:
-                print(f"    [ERR] {line}")
-        raise RuntimeError(f"Command failed with code {result.returncode}")
-
-
-# ── main ────────────────────────────────────────────────────────
-
-def main():
-    import argparse
-    parser = argparse.ArgumentParser(description="AMDL 构建脚本")
-    parser.add_argument("--skip-frontend", action="store_true", help="跳���前端构建")
-    parser.add_argument("--portable-only", action="store_true", help="仅创建便携版（需要已打包的 exe）")
-    args = parser.parse_args()
-
-    if args.portable_only:
-        make_portable()
+    # 改名前的打包文件夹（AMDL-v<版本>）里的解密服务带着登录状态，搬过来就不用重新登录
+    legacy = ROOT.parent / f"AMDL-v{VERSION}" / "wrapper"
+    if (legacy / "wrapper-lite-qemu.exe").exists():
+        shutil.copytree(legacy, dest, dirs_exist_ok=True)
+        print(f"  解密服务：从改名前的 {legacy} 复制（登录状态保留）")
         return
+    local = ROOT.parent / "wrapper-manager"
+    if (local / "wrapper-lite-qemu.exe").exists() and (local / "qemu").is_dir():
+        shutil.copytree(local, dest, dirs_exist_ok=True)
+        print(f"  解密服务：从 {local} 复制")
+        return
+    import urllib.request
+    tmp = WORK / "lite.zip"
+    tmp.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        for i, url in enumerate(LITE_URLS):
+            print(f"  下载解密服务：{url}")
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Honeycrisp-build"}), timeout=60) as r, \
+                        open(tmp, "wb") as f:
+                    shutil.copyfileobj(r, f, 1024 * 1024)
+                break
+            except Exception as e:
+                print(f"    失败：{e}")
+                if i == len(LITE_URLS) - 1:
+                    raise
+        unpack = WORK / "lite"
+        with zipfile.ZipFile(tmp) as z:
+            z.extractall(unpack)
+        exe = next(unpack.rglob("wrapper-lite-qemu.exe"))
+        shutil.copytree(exe.parent, dest, dirs_exist_ok=True)
+        print(f"  解密服务：{tmp.stat().st_size / 1048576:.0f} MB，已放进 wrapper\\")
+    except Exception as e:  # 下载不了不影响打包，用户还能在软件里一键安装
+        print(f"  [提醒] 解密服务下载失败（{e}），可以之后在 Honeycrisp 设置里点「一键安装解密服务」")
 
-    if not args.skip_frontend:
+
+def make_release(app_dir: Path, make_zip: bool) -> Path:
+    step("3/3 整理发布文件夹")
+    keep = WORK / "wrapper-keep"
+    if (RELEASE / "wrapper").exists():          # 重新打包时保留解密服务和登录状态
+        shutil.rmtree(keep, ignore_errors=True)
+        shutil.move(str(RELEASE / "wrapper"), str(keep))
+    if RELEASE.exists():
+        shutil.rmtree(RELEASE)
+    shutil.copytree(app_dir, RELEASE)
+    if keep.exists():
+        shutil.move(str(keep), str(RELEASE / "wrapper"))
+    bundle_wrapper(RELEASE / "wrapper")
+    # 官方 Windows 包缺 OpenSSL 3 的两个 DLL（QEMU 启动即报 0xC0000135），用本机 Python 自带的补上
+    sys.path.insert(0, str(ROOT / "src"))
+    from amdl.engine.local_instance import fetch_sdl3, needs_sdl3, repair_qemu
+    qbin = RELEASE / "wrapper" / "qemu" / "bin"
+    for line in repair_qemu(qbin):
+        print(f"  补上缺的文件：{line}")
+    if needs_sdl3(qbin):   # 官方包的 SDL2.dll 是 sdl2-compat，缺 SDL3.dll 会弹「Failed loading SDL3 library」
+        try:
+            print(f"  补上缺的文件：SDL3.dll（SDL {fetch_sdl3(qbin)}，来自 libsdl-org/SDL 官方 Release）")
+        except Exception as e:
+            print(f"  [提醒] SDL3.dll 下载失败（{e}），Honeycrisp 第一次启动解密服务时会再试")
+    ffmpeg = ROOT / "ffmpeg.exe"
+    if ffmpeg.exists():
+        shutil.copy2(ffmpeg, RELEASE / "ffmpeg.exe")
+    else:
+        print("  [提醒] 项目里没有 ffmpeg.exe，发布文件夹里也没有；无损下载需要它")
+    (RELEASE / "使用说明.txt").write_text(README.format(version=VERSION), encoding="utf-8-sig", newline="\r\n")
+    if make_zip:
+        z = RELEASE.parent / f"{RELEASE.name}.zip"
+        with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
+            for f in RELEASE.rglob("*"):
+                zf.write(f, f.relative_to(RELEASE.parent))
+        print(f"  压缩包 -> {z}")
+    shutil.rmtree(WORK, ignore_errors=True)     # 中间文件用完就删
+    return RELEASE
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Honeycrisp 构建脚本")
+    ap.add_argument("--skip-frontend", action="store_true", help="跳过界面构建（用现有 gui/out）")
+    ap.add_argument("--zip", action="store_true", help="另外打一个便携压缩包")
+    ap.add_argument("--release", action="store_true", help="打 GitHub 发布包（不带解密服务和个人数据）")
+    a = ap.parse_args()
+    if not a.skip_frontend:
         build_frontend()
-    clean()
-    build_backend()
-    make_portable()
-    make_installer()
-
-    step("构建完成！")
-    print(f"\n  输出目录: {ROOT}")
-    print(f"  便携程序:   {APP_NAME}.exe")
-    print(f"  便携压缩包: {APP_NAME}_v{VERSION}_portable.zip")
-    print(f"  安装程序:   dist/{APP_NAME}_Setup_v{VERSION}.exe")
-    print()
+    if a.release:
+        z = make_public_release(build_app())
+        step("完成")
+        print(f"\n  >>> 发布包：{z}\n")
+        return
+    out = make_release(build_app(), a.zip)
+    step("完成")
+    print(f"\n  >>> 双击运行：{out / (APP_NAME + '.exe')}\n")
 
 
 if __name__ == "__main__":
