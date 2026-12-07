@@ -212,11 +212,17 @@ def bundle_wrapper(dest: Path) -> None:
     if (dest / "wrapper-lite-qemu.exe").exists():
         print("  解密服务：沿用上次的（登录状态保留）")
         return
-    # 改名前的打包文件夹（AMDL-v<版本>）里的解密服务带着登录状态，搬过来就不用重新登录
-    legacy = ROOT.parent / f"AMDL-v{VERSION}" / "wrapper"
-    if (legacy / "wrapper-lite-qemu.exe").exists():
-        shutil.copytree(legacy, dest, dirs_exist_ok=True)
-        print(f"  解密服务：从改名前的 {legacy} 复制（登录状态保留）")
+    # 以前打包的文件夹（其他版本的 Honeycrisp-v…，或改名前的 AMDL-v…）里的解密服务带着登录状态，
+    # 搬过来就不用重新登录。有好几个时取最近用过的那个
+    prev = [w for w in (*ROOT.parent.glob(f"{APP_NAME}-v*/wrapper"), *ROOT.parent.glob("AMDL-v*/wrapper"))
+            if w.resolve() != dest.resolve() and (w / "wrapper-lite-qemu.exe").is_file()]
+    if prev:
+        def last_used(w: Path) -> float:
+            img = w / "qemu" / "data.img"
+            return img.stat().st_mtime if img.exists() else 0.0
+        src = max(prev, key=last_used)
+        shutil.copytree(src, dest, dirs_exist_ok=True)
+        print(f"  解密服务：从之前的 {src} 复制（登录状态保留）")
         return
     local = ROOT.parent / "wrapper-manager"
     if (local / "wrapper-lite-qemu.exe").exists() and (local / "qemu").is_dir():
@@ -287,12 +293,37 @@ def make_release(app_dir: Path, make_zip: bool) -> Path:
     return RELEASE
 
 
+def set_version(new: str) -> None:
+    """把版本号写进 src/amdl/__init__.py（程序、安装程序、文件名、git 标签都从这里读）。"""
+    global VERSION, RELEASE
+    import re
+    new = new.strip().lstrip("vV")
+    if not re.fullmatch(r"\d+\.\d+\.\d+", new):
+        raise SystemExit(f"版本号格式不对：{new}（应该像 2.2.0 这样，三段数字）")
+    init = ROOT / "src" / "amdl" / "__init__.py"
+    text = init.read_text(encoding="utf-8")
+    text, n = re.subn(r'^__version__\s*=\s*"[^"]*"', f'__version__ = "{new}"', text, count=1, flags=re.M)
+    if n != 1:
+        raise SystemExit(f"在 {init} 里没找到 __version__")
+    init.write_text(text, encoding="utf-8")
+    if new != VERSION:
+        print(f"  版本号：{VERSION} -> {new}")
+    VERSION, RELEASE = new, ROOT.parent / f"{APP_NAME}-v{new}"
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Honeycrisp 构建脚本")
     ap.add_argument("--skip-frontend", action="store_true", help="跳过界面构建（用现有 gui/out）")
     ap.add_argument("--zip", action="store_true", help="另外打一个便携压缩包")
     ap.add_argument("--release", action="store_true", help="打 GitHub 发布包（不带解密服务和个人数据）")
+    ap.add_argument("--version", metavar="X.Y.Z", help="先把版本号改成这个再打包（例如 2.2.0）")
+    ap.add_argument("--print-version", action="store_true", help="只输出当前版本号")
     a = ap.parse_args()
+    if a.print_version:
+        print(VERSION)
+        return
+    if a.version:
+        set_version(a.version)
     if not a.skip_frontend:
         build_frontend()
     if a.release:

@@ -564,6 +564,9 @@ class TaskManager:
             self._log(task, msg)
 
         cover_fmt = cfg.get("cover_format", "jpg")
+        # 和 FairPlay 引擎一样按音质分子文件夹（gamdl 只下 AAC）。音乐视频共用同一套模板，有视频链接时不加
+        aac_sub = "/AAC" if cfg.get("quality_subfolder", True) and \
+            not any("/music-video/" in (u or "") for u in task.urls) else ""
         try:
             error_count = await _download_urls_async(
                 urls=task.urls,
@@ -581,11 +584,11 @@ class TaskManager:
                 truncate=cfg.get("truncate"),
                 audio_format=task.audio_format,
                 video_format=task.video_format,
-                template_folder_album=cfg["template_folder_album"],
-                template_folder_compilation=cfg["template_folder_compilation"],
+                template_folder_album=cfg["template_folder_album"] + aac_sub,
+                template_folder_compilation=cfg["template_folder_compilation"] + aac_sub,
                 template_file_single_disc=cfg["template_file_single_disc"],
                 template_file_multi_disc=cfg["template_file_multi_disc"],
-                template_folder_no_album=cfg["template_folder_no_album"],
+                template_folder_no_album=cfg["template_folder_no_album"] + aac_sub,
                 template_file_no_album=cfg["template_file_no_album"],
                 template_file_playlist=cfg["template_file_playlist"],
                 template_date=cfg.get("template_date", "%Y-%m-%dT%H:%M:%SZ"),

@@ -121,6 +121,9 @@ export default function SettingsPage() {
             dropEp={bool('drop_ep_single_suffix')} />
         ))}
         <Row label={t('drop_ep')}><Switch on={bool('drop_ep_single_suffix')} onChange={(v) => set('drop_ep_single_suffix', v)} /></Row>
+        <Row label={t('quality_subfolder')} hint={t('quality_subfolder_hint')}>
+          <Switch on={bool('quality_subfolder')} onChange={(v) => set('quality_subfolder', v)} />
+        </Row>
         <PathRow label={t('output_album')} hint={t('output_kind_hint')} value={str('album_output_path')} onChange={(v) => set('album_output_path', v, true)} />
         <PathRow label={t('output_playlist')} hint={t('output_kind_hint')} value={str('playlist_output_path')} onChange={(v) => set('playlist_output_path', v, true)} />
         <PathRow label={t('output_single')} hint={t('output_kind_hint')} value={str('single_output_path')} onChange={(v) => set('single_output_path', v, true)} />

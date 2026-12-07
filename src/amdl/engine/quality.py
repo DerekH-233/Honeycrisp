@@ -133,6 +133,26 @@ class QualityChoice:
         return ".m4a"
 
 
+def folder_name(policy: QualityPolicy, choice: QualityChoice) -> str:
+    """同一首歌下不同音质时放进不同的子文件夹，互不覆盖。英文名。
+
+    按“选的音质”命名，不按每首实际拿到的规格：选「最高无损」时，同一张专辑里有的 24/96、有的 24/48，
+    仍然放在同一个 Hi-Res Lossless 文件夹里。全景声 / 空间音频 / AAC 按实际拿到的类型命名
+    （例如选了全景声，但这首没有全景声版本、回退成了无损，就放进无损的文件夹，不会贴错标签）。
+    """
+    if choice.kind == ATMOS:
+        return "Dolby Atmos"
+    if choice.kind == "spatial":
+        return "Spatial Audio"
+    c = policy.ceiling
+    if choice.kind != "alac" or c.family != LOSSLESS:
+        return "AAC"
+    if not c.sample_rate:
+        return "Hi-Res Lossless" if c.bit_depth >= 24 else f"Lossless {c.bit_depth}-bit"
+    name = "Hi-Res Lossless" if c.sample_rate > 48_000 else "Lossless"
+    return f"{name} {c.bit_depth}-bit {c.sample_rate / 1000:g}kHz"
+
+
 def nominal_kbps(v: HlsVariant) -> int:
     bps = v.average_bandwidth or v.bandwidth
     if v.atmos:

@@ -51,6 +51,7 @@ DEFAULT_CONFIG: dict = {
     "single_folder_template": "{artist}/{album}",
     "single_file_template": "{track:02d} {title}",
     "drop_ep_single_suffix": False,
+    "quality_subfolder": True,             # 每种音质一个子文件夹：Hi-Res Lossless / Dolby Atmos / AAC…
     "album_date": "full",                  # full | year | none
     "overwrite": False,
     # ── 歌词与封面 ──
@@ -160,7 +161,7 @@ SCHEMA: dict[str, Callable[[Any], str | None]] = {
     "album_folder_template": _template, "album_file_template": _template,
     "album_file_template_multi_disc": _template, "playlist_folder_template": _template,
     "playlist_file_template": _template, "single_folder_template": _template, "single_file_template": _template,
-    "drop_ep_single_suffix": _bool, "album_date": _choice("full", "year", "none"), "overwrite": _bool,
+    "drop_ep_single_suffix": _bool, "quality_subfolder": _bool, "album_date": _choice("full", "year", "none"), "overwrite": _bool,
     "download_lyrics": _bool, "embed_lyrics": _bool, "lyrics_format": _choice("lrc", "lrc-word", "ttml", "txt"),
     "embed_cover": _bool, "save_cover": _bool, "cover_size": _int(100, 5000), "cover_format": _choice("jpg", "png"),
     "save_motion_cover": _bool, "check_alac": _bool, "repair_alac": _bool,

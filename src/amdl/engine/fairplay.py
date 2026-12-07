@@ -62,6 +62,7 @@ class EngineOptions:
     single_folder_template: str = "{artist}/{album}"
     single_file_template: str = "{track:02d} {title}"
     drop_ep_single_suffix: bool = False
+    quality_subfolder: bool = True      # 每种音质单独一个子文件夹（Hi-Res Lossless / Dolby Atmos / AAC…），互不覆盖
     album_date: str = "full"
     embed_cover: bool = True
     save_cover_file: bool = True
@@ -102,6 +103,7 @@ class EngineOptions:
             single_folder_template=cfg.get("single_folder_template") or "{artist}/{album}",
             single_file_template=cfg.get("single_file_template") or "{track:02d} {title}",
             drop_ep_single_suffix=b("drop_ep_single_suffix", False),
+            quality_subfolder=b("quality_subfolder", True),
             album_date=cfg.get("album_date") or "full",
             embed_cover=b("embed_cover", True),
             save_cover_file=b("save_cover", True),
@@ -253,6 +255,9 @@ class FairPlayDownloader:
             folder_t = self.opts.album_folder_template
             file_t = self.opts.album_file_template_multi_disc if discs > 1 else self.opts.album_file_template
         folder = tpl.expand(folder_t, values)
+        if self.opts.quality_subfolder:
+            sub = tpl.sanitize(q.folder_name(self.policy, choice))
+            folder = f"{folder}/{sub}" if folder else sub
         name = tpl.expand(file_t, values).replace("/", "_") or tpl.sanitize(values.title or job.song_id)
         return tpl.fit_path(self._base_dir(job.kind), folder, name, choice.extension)
 
@@ -303,8 +308,10 @@ class FairPlayDownloader:
             self._check_cancel()
 
             self.emit({"track": sid, "phase": "remuxing", "progress": 1})
+            # .m4a 默认用 ffmpeg 的 ipod 封装，它不支持杜比全景声的 E-AC-3：全景声改用标准 mp4 封装（扩展名不变）
+            mux = ["-f", "mp4"] if choice.codec == "ec-3" else []
             _run_ffmpeg(self.opts.ffmpeg, ["-i", str(tmp), "-map", "0:a:0", "-c", "copy",
-                                           "-movflags", "+faststart", str(remuxed)])
+                                           "-movflags", "+faststart", *mux, str(remuxed)])
 
             self.emit({"track": sid, "phase": "tagging", "progress": 1})
             art_t = (a.get("artwork") or {}).get("url") or ((album or {}).get("attributes") or {}).get("artwork", {}).get("url", "")

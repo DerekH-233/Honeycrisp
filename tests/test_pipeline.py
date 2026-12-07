@@ -162,9 +162,11 @@ def test_task_flow(monkeypatch=None):
         assert task.status == "completed", (task.status, task.last_error, [i.error for i in task.items])
         assert [i.status for i in task.items] == ["done", "done"]
         assert task.title == "Album - EP" and task.total == 2 and task.progress == 100
-        out1 = d / "out" / "Artist" / "Album" / "01 Song 1.m4a"   # “- EP” 被去掉了
+        # “- EP” 被去掉了；按音质分子文件夹（这里选的是 CD 无损）
+        qdir = d / "out" / "Artist" / "Album" / "Lossless 16-bit 44.1kHz"
+        out1 = qdir / "01 Song 1.m4a"
         assert out1.exists(), sorted(str(p) for p in (d / "out").rglob("*"))
-        assert (d / "out" / "Artist" / "Album" / "Cover.jpg").exists()
+        assert (qdir / "Cover.jpg").exists()
         it = task.items[0]
         assert it.quality.startswith("ALAC 16-bit/44.1") and "上限内最好的" in it.reason
         assert it.alac is not None and it.alac["frames"] > 0
