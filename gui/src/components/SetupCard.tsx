@@ -6,6 +6,7 @@ import { api, errorText, openUrl, pickFile, pickFolder } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
 import { useApp } from './AppState';
 import AppleLogin from './AppleLogin';
+import { useBooting } from './ServiceStatus';
 
 /** 还不能下载时，首页最上面这张卡告诉你缺什么、一步一步补上。 */
 export default function SetupCard() {
@@ -18,7 +19,10 @@ export default function SetupCard() {
   const [installing, setInstalling] = useState(false);
   const [installFailed, setInstallFailed] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  const { booting } = useBooting();
   if (!ready) return null;
+  // 解密服务正在启动：交给上面的启动提示，别急着让用户重新登录
+  if ((booting || ready.instance?.state === 'failed') && ready.service?.available && ready.output.ok) return null;
 
   const svc = ready.service;
   const acc = ready.account;

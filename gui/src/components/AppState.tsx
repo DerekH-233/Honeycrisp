@@ -128,11 +128,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // 平时 20 秒查一次；解密服务启动 / 登录 / 安装期间 3 秒一次，界面能及时变成「无损可用」
+  const svcBusy = ['starting', 'logging_in', 'installing'].includes(ready?.instance?.state || '');
   useEffect(() => {
     refreshReady();
-    const id = setInterval(() => refreshReady(), 20000);
-    return () => clearInterval(id);
   }, [refreshReady]);
+  useEffect(() => {
+    const id = setInterval(() => refreshReady(), svcBusy ? 3000 : 20000);
+    return () => clearInterval(id);
+  }, [refreshReady, svcBusy]);
 
   return (
     <Ctx.Provider value={{ tasks, logs, ready, refreshReady, refreshTasks, toast, download }}>

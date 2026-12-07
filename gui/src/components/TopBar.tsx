@@ -20,7 +20,11 @@ export default function TopBar() {
 
   let dot = 'bg-[var(--text-3)]';
   let label = t('status_checking');
-  if (ready) {
+  const st = ready?.instance?.state;
+  if (ready && ready.service?.available && !ready.lossless && (st === 'starting' || st === 'logging_in')) {
+    dot = 'bg-[var(--warn)] animate-pulse';
+    label = st === 'starting' ? t('status_starting', ready.instance.elapsed ?? 0) : t('status_signing_in');
+  } else if (ready) {
     if (!ready.can_download) { dot = 'bg-[var(--err)]'; label = t('status_setup'); }
     else if (ready.lossless) { dot = 'bg-[var(--ok)]'; label = t('status_lossless'); }
     else { dot = 'bg-[var(--warn)]'; label = t('status_aac'); }

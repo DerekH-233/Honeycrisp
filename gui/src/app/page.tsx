@@ -11,6 +11,7 @@ import Artwork, { TraitChips } from '@/components/Artwork';
 import { useApp } from '@/components/AppState';
 import QualityPicker from '@/components/QualityPicker';
 import SetupCard from '@/components/SetupCard';
+import ServiceStatus, { useBooting } from '@/components/ServiceStatus';
 import TaskList from '@/components/TaskList';
 
 const LINK_RE = /https?:\/\/[^\s]*music\.apple\.com[^\s]*/gi;
@@ -24,6 +25,9 @@ export default function Home() {
   const [searching, setSearching] = useState(false);
   const [searchErr, setSearchErr] = useState('');
   const box = useRef<HTMLTextAreaElement>(null);
+  const { booting, elapsed } = useBooting();
+  const [bootWarned, setBootWarned] = useState(0);
+  const wantsLossless = !String(ready?.quality || '').startsWith('aac');
 
   // 链接可以夹在任何文字里（比如从聊天里整段复制过来），都能认出来
   const links = useMemo(() => Array.from(new Set(text.match(LINK_RE) || [])), [text]);
@@ -47,6 +51,12 @@ export default function Home() {
 
   const go = async () => {
     if (!links.length) return;
+    // 解密服务还在启动：现在开始只能下 AAC。先提醒一次，8 秒内再点才真的开始
+    if (booting && wantsLossless && Date.now() - bootWarned > 8000) {
+      setBootWarned(Date.now());
+      toast(t('boot_wait_toast'), 'info');
+      return;
+    }
     setBusy(true);
     const ok = await download({ urls: links });
     setBusy(false);
@@ -69,6 +79,7 @@ export default function Home() {
 
   return (
     <div className="fade-in">
+      <ServiceStatus />
       <SetupCard />
 
       <section className={`transition-all ${showResults ? 'pt-2' : 'pt-[7vh]'}`}>
@@ -112,6 +123,9 @@ export default function Home() {
           </button>
         </div>
 
+        {booting && wantsLossless && (
+          <div className="mt-3 px-1 text-[12.5px] warn-text">{t('boot_note', elapsed)}</div>
+        )}
         {ready && ready.can_download && !ready.lossless && !ready.service?.available && (
           <div className="mt-3 px-1 text-[12.5px] warn-text">
             {t('aac_only_note')} <Link href="/guide" className="underline hover-strong">{t('aac_only_link')}</Link>

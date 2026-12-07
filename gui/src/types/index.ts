@@ -119,8 +119,10 @@ export interface BackendInfo {
 }
 
 export interface InstanceStatus {
-  state: 'stopped' | 'starting' | 'ready' | 'failed';
+  state: 'stopped' | 'starting' | 'ready' | 'failed' | 'installing' | 'logging_in';
   running: boolean;
+  /** 启动 / 登录 / 安装已经进行了多少秒 */
+  elapsed?: number;
   port: number;
   error: string;
   pid: number | null;

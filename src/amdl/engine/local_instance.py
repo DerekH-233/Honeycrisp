@@ -234,6 +234,7 @@ class LocalInstance:
         self.port = 8080
         self.state = "stopped"          # stopped | starting | ready | failed | installing | logging_in
         self.error = ""
+        self._since = 0.0               # 进入 starting / logging_in 的时间，界面用来显示“已等待 N 秒”
         self.output: deque[str] = deque(maxlen=300)
         self._lock = threading.Lock()
         self._login: subprocess.Popen | None = None
@@ -249,7 +250,9 @@ class LocalInstance:
         running = self.proc is not None and self.proc.poll() is None
         if self.state in ("starting", "ready") and not running and self.proc is not None:
             self.state, self.error = "failed", self.error or "解密服务已退出"
+        busy = self.state in ("starting", "logging_in", "installing")
         return {"state": self.state, "running": running, "port": self.port, "error": self.error,
+                "elapsed": int(time.time() - self._since) if busy and self._since else 0,
                 "flavor": self.flavor, "pid": self.proc.pid if running and self.proc else None,
                 "output": list(self.output)[-40:]}
 
@@ -298,6 +301,7 @@ class LocalInstance:
                 raise LoginError("请选择下载好的 zip 压缩包或 wrapper-lite-qemu.exe")
         dest = Path(target) if target else DEFAULT_INSTALL_DIR
         self.state, self.error = "installing", ""
+        self._since = time.time()
         dest.mkdir(parents=True, exist_ok=True)
         zpath = Path(source) if source else dest / LITE_ZIP_NAME
         try:
@@ -375,6 +379,7 @@ class LocalInstance:
                 self.state, self.error = "failed", f"找不到解密服务：{launcher}"
                 return self.status()
             self.port, self.error, self.state = port, "", "starting"
+            self._since = time.time()
             self._note(f"── 启动解密服务（端口 {port}）──")
             try:
                 if flavor_of(launcher) == "lite":
@@ -608,6 +613,7 @@ class LocalInstance:
         self.port = port
         self._login_cfg = (launcher, port, memory_mb, smp)
         self.state, self.error = "logging_in", ""
+        self._since = time.time()
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         args_file = DATA_DIR / ".login-args"
         args_file.write_text("\n".join(["--login", f"{username}:{password}", "--base-dir", "/data",
